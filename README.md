@@ -12,6 +12,18 @@ Màn hình nhỏ gắn xe, hiện bản đồ, hướng rẽ, tốc độ, giớ
 - Chỉ muốn dùng, không cần sửa mã: làm theo [trang hướng dẫn](https://trungtranchplay.github.io/waydial-web/cai-dat.html), nạp ngay trên trình duyệt.
 - Board của bạn khác loại màn tròn 1,28 inch: xem [Làm với board ESP32 khác](firmware/BOARD-KHAC.md).
 
+## ESP32 nào làm được
+
+| | Board |
+| --- | --- |
+| ✅ **Làm được ngay** | ESP32-S3 R8, flash 16 MB, màn tròn GC9A01 1,28 inch cảm ứng, đúng sơ đồ chân |
+| ✅ **Làm được, phải sửa mã** | ESP32-S3 khác có PSRAM và flash từ 8 MB, ví dụ N8R2, N8R8, N16R8 |
+| ⚠️ **Có thể, chưa chạy thật** | ESP32 đời đầu có PSRAM (WROVER) và flash từ 8 MB |
+| 🟡 **Chỉ hiện chữ và số**, không bản đồ, phải tự viết firmware gọn | ESP32 WROOM, S3 không PSRAM, C3, C6, mọi board flash 4 MB |
+| ❌ **Không làm được** | ESP32-S2, ESP32-P4, ESP8266, vì không có sẵn Bluetooth |
+
+Xem [bảng đầy đủ theo từng chip và tính năng](firmware/BOARD-KHAC.md#1-board-của-bạn-thuộc-nhóm-nào).
+
 ## Cách hoạt động
 
 Waze Mod biết xe đang chạy bao nhiêu, sắp rẽ đâu và phía trước có biển gì. Nhưng nó chỉ gửi ra **chữ và số**, không gửi hình bản đồ hay đường đi cho màn hình ngoài. WayDial làm phần còn thiếu: lấy dữ liệu đó, vẽ lại thành hình rồi đưa lên ESP32.

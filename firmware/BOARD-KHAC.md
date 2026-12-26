@@ -8,14 +8,36 @@ Các bước dưới đây đã được build thử cho hai trường hợp: ES
 
 Điều kiện để chạy đủ tính năng: có **Bluetooth LE**, có **PSRAM** và flash từ **8 MB**. Firmware nặng gần 3 MB, và mỗi khung hình cùng hai mảnh bản đồ cần vài trăm KB RAM.
 
-| Chip | Dùng được không |
-| --- | --- |
-| **ESP32-S3 có PSRAM** (tên thường có R2, R8) | Tốt nhất. Làm theo mục 2 đến 6 |
-| **ESP32 đời đầu có PSRAM** (WROVER) | Có thể, thêm mục 7 |
-| **ESP32 không PSRAM** (WROOM), **S3 không PSRAM**, **C3, C6** | Không đủ RAM cho firmware này. Xem mục 8 để làm bản gọn |
-| **ESP32-S2** | Không. Chip này không có Bluetooth |
+### Từng loại chip
 
-Board flash 4 MB không chứa đủ hai bản firmware để cập nhật qua Bluetooth, nên cũng xem mục 8.
+| Chip, board | Kết luận | Lý do và việc cần làm |
+| --- | --- | --- |
+| **ESP32-S3 R8, flash 16 MB, màn tròn GC9A01 1,28 inch cảm ứng**, đúng sơ đồ chân ở mục 2 | ✅ Làm được ngay | Board gốc, đã chạy thật. Nạp từ trình duyệt, không cần sửa mã |
+| **ESP32-S3 khác có PSRAM**, flash từ 8 MB (N8R2, N8R8, N16R2, N16R8…) | ✅ Làm được, phải sửa | Đổi chân, loại màn và bộ nhớ theo mục 2 đến 6. Một cấu hình đã build được, chưa chạy trên board thật |
+| **ESP32 đời đầu có PSRAM** (WROVER), flash từ 8 MB | ⚠️ Có thể làm được | Làm thêm mục 7. Đã build được, chưa chạy trên board thật. Nhiều board WROVER chỉ có flash 4 MB, loại đó không vừa |
+| **ESP32-C5 có PSRAM** | ⚠️ Chưa biết | Có Bluetooth, nhưng khác kiến trúc và chưa build thử |
+| **ESP32 đời đầu không PSRAM** (WROOM, WROOM-32, đa số board DevKit và board màn 2,8 inch giá rẻ) | 🟡 Chỉ bản gọn | Không đủ RAM. Tự viết firmware theo mục 8 |
+| **ESP32-S3 không PSRAM** (N8, N16 không có chữ R) | 🟡 Chỉ bản gọn | Không đủ RAM |
+| **Mọi board flash 4 MB** (kể cả có PSRAM, như N4R2) | 🟡 Chỉ bản gọn | Không chứa đủ hai bản firmware |
+| **ESP32-C3, C6** | 🟡 Chỉ bản gọn | Có Bluetooth LE nhưng không có PSRAM |
+| **ESP32-C2, H2** | 🟡 Chỉ bản gọn, không khuyên dùng | Có Bluetooth LE nhưng RAM ít và chip chậm hơn |
+| **ESP32-S2** | ❌ Không làm được | Không có Bluetooth |
+| **ESP32-P4** | ❌ Không làm được với mã này | Chip không có sẵn Bluetooth, phải nhờ thêm một chip khác |
+| **ESP8266** | ❌ Không làm được | Không có Bluetooth |
+
+### Mỗi nhóm có những gì
+
+| Tính năng | ✅ Đủ PSRAM và flash 8 MB | 🟡 Bản gọn tự viết | ❌ Không Bluetooth |
+| --- | :---: | :---: | :---: |
+| Tốc độ, giới hạn tốc độ | Có | Có | Không |
+| Hướng rẽ, khoảng cách | Có | Có | Không |
+| Cảnh báo camera, biển báo | Có | Có | Không |
+| Bản đồ và đường xanh | Có | Không | Không |
+| Xe 3D | Có | Không | Không |
+| Đồng hồ, thời tiết, nhạc | Có | Kho này chưa có sẵn | Không |
+| Cập nhật qua Bluetooth | Có | Kho này chưa có sẵn | Không |
+
+Cách đọc tên ESP32-S3: số sau **N** là flash, số sau **R** là PSRAM, tính bằng MB. Ví dụ N16R8 là flash 16 MB, PSRAM 8 MB. Không có chữ R thường là không có PSRAM.
 
 Không rõ board mình là gì? Cắm USB rồi chạy lệnh sau, nó in ra loại chip và dung lượng flash:
 
