@@ -8,7 +8,7 @@ Dùng board khác loại ESP32-S3 màn tròn 1,28 inch? Xem [BOARD-KHAC.md](BOAR
 | --- | --- |
 | **Bản đồ** (mặc định) | Bản đồ toàn màn, đường xanh, tốc độ, giới hạn và cảnh báo. Khi chưa có bản đồ thì hiện giao diện Chỉ đường. |
 | **Chỉ đường** | Biển giới hạn và cảnh báo cỡ lớn, hướng rẽ thu gọn phía trên, tốc độ phía dưới. Chỉ cần Waze Mod. |
-| **Xe 3D** | Cảnh xe máy, ô tô hoặc taxi với bản đồ nghiêng phía trên. Chọn xe trong app WayDial. |
+| **Xe 3D** | Con đường phía trước phủ kín màn, xe máy, ô tô hoặc taxi chạy trên tuyến màu xanh. Chọn xe trong app WayDial. |
 | **Đồng hồ** | Bốn mặt: số lớn, kim cổ điển, vòng màu, ảnh của người dùng. Chọn trong app WayDial. |
 | **Thời tiết** | Nhiệt độ, khả năng mưa và ba mốc giờ tới. |
 | **Nhạc** | Bài đang phát, với nút lùi, phát/dừng, sang bài, âm lượng và lặp một bài. |
@@ -35,7 +35,7 @@ Biển giới hạn tốc độ, camera và biển cấm hiện to; biển nguy 
 
 ## Chế độ WayDial
 
-Firmware viết bằng Rust cho ESP32-S3 với màn hình tròn GC9A01 240 × 240. Nó nhận bản đồ và đường xanh từ WayDial Android qua Bluetooth LE. Ở giao diện Xe 3D, ô rẽ và tốc độ nằm bên phải, biển báo bên trái, cảnh báo vượt tốc ở góc dưới. Màn hình về trạng thái chờ khi mất liên kết hoặc sau 3,5 giây thiếu gói mới.
+Firmware viết bằng Rust cho ESP32-S3 với màn hình tròn GC9A01 240 × 240. Nó nhận bản đồ và đường xanh từ WayDial Android qua Bluetooth LE. Ở giao diện Xe 3D, ô rẽ nằm ở trên, biển giới hạn và tốc độ bên trái, biển báo cùng khoảng cách bên phải, viền đỏ khi vượt tốc. Màn hình về trạng thái chờ khi mất liên kết hoặc sau 3,5 giây thiếu gói mới.
 
 Mã firmware của WayDial nằm trong `src/`. ESP-IDF và NimBLE cung cấp các driver hệ thống bên dưới. Giao thức 20 byte, UUID GATT và phân vùng OTA tương thích với bản WayDial trước để điện thoại tiếp tục gửi chỉ dẫn và OTA qua Bluetooth.
 
@@ -60,7 +60,7 @@ Script dùng ESP-IDF 5.5.3 và các phiên bản crate trong `Cargo.lock`. Lần
 
 Kết quả gồm `firmware/WayDialBLE.app.bin` và `firmware/WayDialBLE.mnav`. Board WayDial đã có OTA có thể chọn gói `.mnav` từ app Android. Với board mới, dùng `firmware/WayDialBLE.full.bin`: file này gồm cả bootloader và bảng phân vùng trong [partitions.csv](partitions.csv), ghi từ địa chỉ `0x0`. Ghi cả file sẽ xóa thông tin ghép nối. Cấu hình board dùng flash 16 MB, DIO và PSRAM OPI.
 
-Chạy kiểm thử phần đọc gói BLE, hết hạn chỉ dẫn, xác minh OTA và giải mã ảnh Three.js bằng toolchain Rust trên máy phát triển.
+Chạy kiểm thử phần đọc gói BLE, hết hạn chỉ dẫn, xác minh OTA và giải mã hình xe bằng toolchain Rust trên máy phát triển.
 
 ```sh
 cd firmware
@@ -85,7 +85,7 @@ Service `9e4d0001-4c6b-4f74-901a-e9bb870d2fc2`. Characteristic chỉ đường `
 
 Characteristic tính năng `9e4d0005-4c6b-4f74-901a-e9bb870d2fc2` chỉ đọc, trả về một byte. Bit 0 cho biết board nhận byte 3 và bit 5–7. App chỉ gửi các trường này khi thấy characteristic đó. Firmware cũ không có nó và sẽ bỏ cả gói nếu nhận các trường này.
 
-Characteristic `9e4d0006-4c6b-4f74-901a-e9bb870d2fc2` (chỉ đọc) cho biết board nhận **hình dạng tuyến** (bit 1 của byte tính năng). Khi thấy nó, app gửi thêm sau 20 byte của gói: 1 byte số điểm (2–16), rồi từng cặp `i16` little-endian (sang phải, về phía trước) tính bằng nửa mét, trong hệ toạ độ của người lái với hướng tuyến hướng thẳng lên. Màn 3D dùng các điểm này để vẽ bản đồ nghiêng phía trên cảnh xe. Khi không có hình dạng thì board tự vẽ đường thẳng tới chỗ rẽ. Gói dài hơn 20 byte cần MTU lớn, app xin MTU 517 một lần khi kết nối và dùng lại khi cập nhật firmware.
+Characteristic `9e4d0006-4c6b-4f74-901a-e9bb870d2fc2` (chỉ đọc) cho biết board nhận **hình dạng tuyến** (bit 1 của byte tính năng). Khi thấy nó, app gửi thêm sau 20 byte của gói: 1 byte số điểm (2–16), rồi từng cặp `i16` little-endian (sang phải, về phía trước) tính bằng nửa mét, trong hệ toạ độ của người lái với hướng tuyến hướng thẳng lên. Màn 3D dùng các điểm này để vẽ dải đường xanh trên mặt đường. Khi không có hình dạng thì board tự vẽ đường thẳng tới chỗ rẽ. Gói dài hơn 20 byte cần MTU lớn, app xin MTU 517 một lần khi kết nối và dùng lại khi cập nhật firmware.
 
 Characteristic `9e4d0007-4c6b-4f74-901a-e9bb870d2fc2` (ghi, cần liên kết đã xác thực) nhận **mảnh bản đồ** (bit 2 của byte tính năng). Mỗi lần ghi gồm `[mã mảnh, thứ tự, tổng số phần, dữ liệu…]`, dài tối đa 480 byte. Ghép lại được dữ liệu zlib của ảnh 448 × 448, hướng bắc lên trên, 1 m mỗi điểm, 4 bit mỗi điểm: 0 đất, 1 cây xanh, 2 nước, 3 nhà, 4 ngõ, 5 đường nhỏ, 6 đường vừa, 7 đường lớn, 8 viền đường, 9 viền nhà, 10 khu dân cư, 11 lưới mặt đất. Board giải nén mảnh trên một luồng riêng. Sau khi gửi đủ mảnh 0,6 giây, app gắn thêm 7 byte sau hình dạng tuyến: mã mảnh, vị trí x và y trong ảnh (`i16`, 1/64 điểm) và hướng (`u16`, 1/65536 vòng). Board giữ hai mảnh mới nhất và vẽ nền lưới khi không có mảnh khớp. Dữ liệu bản đồ: OpenFreeMap © OpenMapTiles, từ OpenStreetMap. Khi không có tuyến, app gửi số điểm bằng 0 rồi tới vị trí trên mảnh, nên bản đồ vẫn hiện khi chạy tự do.
 
@@ -107,6 +107,6 @@ Gói `.mnav` gồm định danh `MNV1`, kích thước ảnh ứng dụng, SHA-2
 
 Khóa ký riêng nằm ngoài Git tại `firmware/.ota/ota-signing.pem`. Dùng đúng khóa đã cấp cho board hiện tại. Có thể chỉ định nó bằng biến `WAYDIAL_OTA_SIGNING_KEY`. Một checkout chưa có khóa sẽ tạo khóa cho board mới. Khi build trực tiếp bằng Cargo, có thể dùng biến `WAYDIAL_OTA_PUBLIC_KEY` để cung cấp khóa công khai dạng DER hoặc điểm SEC1 không nén.
 
-## Khung hình 3D
+## Hình xe
 
-`assets/vehicle-frames.dat` chứa 64 khung đường RGB565 nén zlib (đi thẳng, rẽ trái, rẽ phải, vòng xuyến), rồi 64 mảnh cho mỗi loại xe: xe máy, ô tô, taxi. Mỗi mảnh gồm vị trí, kích thước và dữ liệu XOR lên khung đường, nên ba xe dùng chung một con đường. Cách đọc nằm trong `src/scene.rs`. Kho này kèm sẵn dữ liệu, chưa kèm công cụ dựng lại.
+`assets/vehicles.dat` chứa mười hai hình nền trong suốt: mỗi loại xe (xe máy, ô tô, taxi) lúc đi thẳng, nghiêng trái, nghiêng phải và hình nhỏ cho bản đồ. Phần đọc tệp và vẽ con đường nằm trong `src/views/road.rs`. Bản đồ không có chiều cao nhà nên khối nhà chỉ cao ước lượng theo diện tích.

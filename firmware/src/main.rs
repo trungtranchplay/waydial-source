@@ -32,10 +32,7 @@ mod device {
     };
     use waydial_firmware::{
         light,
-        navigation::{Maneuver, CAMERA, GUIDANCE, HAZARD, LIMIT, SPEED},
-        scene,
-        settings::View,
-        screen::{self, Framebuffer, Update, SIZE},
+        screen::{self, Framebuffer, SIZE},
         touch::Swipes,
     };
 
@@ -59,7 +56,7 @@ mod device {
             None::<AnyIOPin<'_>>,
             Some(pins.gpio2),
             &config::DriverConfig::new().dma(Dma::Auto(4096)),
-            &config::Config::new().baudrate(32.MHz().into()),
+            &config::Config::new().baudrate(40.MHz().into()),
         )?;
         let mut spi_buffer = [0u8; 2048];
         let bus = SpiInterface::new(spi, PinDriver::output(pins.gpio18)?, &mut spi_buffer);
@@ -73,7 +70,7 @@ mod device {
             .init(&mut Delay::new_default())
             .map_err(|err| anyhow!("GC9A01 initialization: {err:?}"))?;
         let mut canvas = Framebuffer::default();
-        screen::paint(&mut canvas, Default::default(), false, None);
+        screen::paint(&mut canvas, Default::default(), None);
         display
             .set_pixels(0, 0, SIZE - 1, SIZE - 1, canvas.pixels.iter().copied())
             .map_err(|err| anyhow!("GC9A01 first frame: {err:?}"))?;
@@ -106,8 +103,6 @@ mod device {
             .spawn(move || watch_touch(i2c, touch, swiper))?;
 
         let mut last_state = None;
-        let mut last_frame = None;
-        let mut frames = scene::Frames::default();
         loop {
             let now = bluetooth::millis();
             let (state, reboot, changed, map) = link.lock().unwrap().snapshot(now);
@@ -123,24 +118,12 @@ mod device {
                 lit = state.light;
                 backlight.set_duty(light::duty(lit, backlight.get_max_duty()))?;
             }
-            let frame = state
-                .navigation
-                .filter(|nav| {
-                    state.view == View::Bike
-                        && (nav.has(GUIDANCE | SPEED | LIMIT | CAMERA | HAZARD) || nav.pose.is_some())
-                        && nav.maneuver != Maneuver::Arrived
-                        && state.update == Update::Idle
-                        && state.passkey.is_none()
-                })
-                .map(|nav| screen::scene_index(nav, now));
-            if last_state.as_ref() != Some(&state) || last_frame != frame {
-                let scene = frame.is_some_and(|index| frames.paint(state.vehicle, index, &mut canvas));
-                screen::paint(&mut canvas, state.clone(), scene, map.as_deref());
+            if last_state.as_ref() != Some(&state) {
+                screen::paint(&mut canvas, state.clone(), map.as_deref());
                 display
                     .set_pixels(0, 0, SIZE - 1, SIZE - 1, canvas.pixels.iter().copied())
                     .map_err(|err| anyhow!("GC9A01 frame: {err:?}"))?;
                 last_state = Some(state);
-                last_frame = frame;
             }
             FreeRtos::delay_ms(10);
         }

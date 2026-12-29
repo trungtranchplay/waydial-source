@@ -709,7 +709,7 @@ mod tests {
     fn the_brightness_panel_waits_for_pairing_and_updates() {
         let show = |state: DisplayState| {
             let mut c = Framebuffer::default();
-            crate::screen::paint(&mut c, state, false, None);
+            crate::screen::paint(&mut c, state, None);
             c
         };
         let open = |light| DisplayState { connected: true, light, lighting: true, ..Default::default() };
@@ -734,7 +734,7 @@ mod tests {
         let out = std::env::var("WAYDIAL_PREVIEW");
         let show = |name: &str, state: DisplayState| {
             let mut c = Framebuffer::default();
-            crate::screen::paint(&mut c, state, false, None);
+            crate::screen::paint(&mut c, state, None);
             if let Ok(out) = &out {
                 crate::screen::write_ppm(&c, &format!("{out}/view-{name}.ppm"));
             }

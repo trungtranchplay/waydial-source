@@ -72,6 +72,46 @@ impl Assembler {
 pub struct MapTexture {
     id: u8,
     levels: [Vec<u16>; LEVELS],
+    /// How tall the house on each pixel is, in eighths of a metre. 0 in the open.
+    houses: Vec<u8>,
+}
+
+/// The houses as the rider sees them.
+pub struct Houses<'a> {
+    tall: &'a [u8],
+    at: (f32, f32),
+    sin: f32,
+    cos: f32,
+}
+
+impl Houses<'_> {
+    /// The height in metres of the house at a place given as metres right and ahead, 0 in the open.
+    /// Outlines run smoothly between the pixels of the map.
+    #[inline]
+    pub fn house(&self, right: f32, ahead: f32) -> f32 {
+        let u = self.at.0 + (ahead * self.sin + right * self.cos) / METERS_PER_PIXEL - 0.5;
+        let v = self.at.1 + (right * self.sin - ahead * self.cos) / METERS_PER_PIXEL - 0.5;
+        if u < 0.0 || v < 0.0 {
+            return 0.0;
+        }
+        let (x, y) = (u as usize, v as usize);
+        if x >= SIZE - 1 || y >= SIZE - 1 {
+            return 0.0;
+        }
+        let at = y * SIZE + x;
+        let four = [self.tall[at], self.tall[at + 1], self.tall[at + SIZE], self.tall[at + SIZE + 1]];
+        if four == [0; 4] {
+            return 0.0;
+        }
+        let tallest = f32::from(four.into_iter().max().unwrap()) / 8.0;
+        if four.iter().all(|&tall| tall != 0) {
+            return tallest;
+        }
+        let (fu, fv) = (u - x as f32, v - y as f32);
+        let part = |i: usize| f32::from(u8::from(four[i] != 0));
+        let cover = (part(0) * (1.0 - fu) + part(1) * fu) * (1.0 - fv) + (part(2) * (1.0 - fu) + part(3) * fu) * fv;
+        if cover >= 0.5 { tallest } else { 0.0 }
+    }
 }
 
 /// Spreads RGB565 so the three channels can be weighted in one multiplication.
@@ -92,7 +132,7 @@ impl MapTexture {
             return None;
         }
         let mut full = Vec::with_capacity(SIZE * SIZE);
-        for byte in packed {
+        for &byte in &packed {
             full.push(COLORS[usize::from(byte >> 4)]);
             full.push(COLORS[usize::from(byte & 15)]);
         }
@@ -102,7 +142,58 @@ impl MapTexture {
         Some(Self {
             id,
             levels: [full, half, quarter],
+            houses: Self::raise(&packed),
         })
+    }
+
+    /// Gives every footprint a height. The map says nothing about it, so larger houses simply stand
+    /// a little taller: between 4 and 10 m, and the same again on the next patch.
+    fn raise(packed: &[u8]) -> Vec<u8> {
+        const LOWEST: u8 = 4 * 8;
+        let kind = |at: usize| if at & 1 == 0 { packed[at / 2] >> 4 } else { packed[at / 2] & 15 };
+        let around = |at: usize| {
+            let (x, y) = (at % SIZE, at / SIZE);
+            [(x > 0).then(|| at - 1), (x + 1 < SIZE).then_some(at + 1), (y > 0).then(|| at - SIZE), (y + 1 < SIZE).then_some(at + SIZE)]
+        };
+        let mut tall = vec![0; SIZE * SIZE];
+        let mut house: Vec<u32> = Vec::new();
+        for start in 0..SIZE * SIZE {
+            if kind(start) != 3 || tall[start] != 0 {
+                continue;
+            }
+            house.clear();
+            house.push(start as u32);
+            tall[start] = LOWEST;
+            let mut done = 0;
+            while let Some(&at) = house.get(done) {
+                done += 1;
+                for next in around(at as usize).into_iter().flatten() {
+                    if kind(next) == 3 && tall[next] == 0 {
+                        tall[next] = LOWEST;
+                        house.push(next as u32);
+                    }
+                }
+            }
+            let across = (house.len() as f32).sqrt() * METERS_PER_PIXEL;
+            let height = LOWEST + (((across - 6.0) / 24.0).clamp(0.0, 1.0) * 48.0) as u8;
+            for &at in &house {
+                tall[at as usize] = height;
+            }
+        }
+        // The outline belongs to the house it runs around.
+        for at in 0..SIZE * SIZE {
+            if kind(at) == 9 {
+                let next = around(at).into_iter().flatten().filter(|&next| kind(next) == 3).map(|next| tall[next]).max();
+                tall[at] = next.unwrap_or(LOWEST);
+            }
+        }
+        tall
+    }
+
+    pub fn view(&self, pose: MapPose, travelled: f32) -> Houses<'_> {
+        let (sin, cos) = pose.heading().sin_cos();
+        let (x, y) = pose.position();
+        Houses { tall: &self.houses, at: (x + travelled * sin / METERS_PER_PIXEL, y - travelled * cos / METERS_PER_PIXEL), sin, cos }
     }
 
     /// A 1-2-1 blur both ways: the phone sends hard-edged kinds, which would show as stairs.

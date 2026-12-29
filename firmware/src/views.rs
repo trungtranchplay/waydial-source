@@ -3,10 +3,13 @@ use crate::hlp::{camera, Alert, Waze};
 use crate::map::MapTexture;
 use crate::navigation::{Maneuver, Navigation, CAMERA, GUIDANCE, HAZARD, LIMIT, SPEED, WARNING};
 use crate::settings::View;
-use crate::screen::{badge, blend, color, draw_map, DisplayState, Framebuffer, MapLayer, FULL, SIZE};
+use crate::screen::{badge, blend, color, DisplayState, Framebuffer, MapLayer, SIZE};
 use crate::text::{self, Face};
 use embedded_graphics::{pixelcolor::Rgb565, prelude::RgbColor};
 use std::f32::consts::{FRAC_PI_2, PI};
+
+/// The road in 3D and as a map.
+pub(crate) mod road;
 
 const BLACK: Rgb565 = Rgb565::BLACK;
 const WHITE: Rgb565 = Rgb565::WHITE;
@@ -29,7 +32,7 @@ pub fn paint_map(c: &mut Framebuffer, state: &DisplayState, nav: Navigation, map
         }
         return;
     };
-    draw_map(c, nav, f32::from(state.travelled_dm) / 10.0, Some(map), FULL);
+    road::paint_map(c, state, nav, map);
     shade_edge(c);
     speed_dial(c, nav, 62, 172, 41.0);
     if nav.has(LIMIT) {
@@ -70,7 +73,7 @@ pub fn paint_map(c: &mut Framebuffer, state: &DisplayState, nav: Navigation, map
 
 /// Tells the rider why the map is gone: the phone has closed WayDial.
 pub(crate) fn paint_no_map(c: &mut Framebuffer, y: i32) {
-    card(c, (77, y - 8), (163, y + 8), PANEL);
+    card(c, (MIDDLE - 43, y - 8), (MIDDLE + 43, y + 8), PANEL);
     text::centered(c, Face::Small, "Mở WayDial", MIDDLE, y, WHITE);
 }
 
@@ -84,28 +87,6 @@ fn small_alert(c: &mut Framebuffer, a: &Ahead, x: i32, y: i32, radius: f32, face
     }
     a.icon(c, x, y, radius);
     text::centered(c, face, &distance, x + gap, y, WHITE);
-}
-
-pub(crate) fn bike_signs(c: &mut Framebuffer, state: &DisplayState, nav: Navigation) {
-    if nav.has(LIMIT) {
-        limit_sign(c, 53, 64, nav.speed_limit, 34.0);
-    }
-    let signs = Signs::of(state, nav);
-    // Alone, a small sign takes the large one's place at the side.
-    let (side, below) = if signs.main.is_some() { (&signs.main, &signs.small) } else { (&signs.small, &None) };
-    if let Some(ahead) = side {
-        let radius = if ahead.major() { 34.0 } else { 21.0 };
-        let (x, y) = if ahead.major() { (42, 135) } else { (48, 124) };
-        ahead.icon(c, x, y, radius);
-        if let Some(distance) = ahead.distance() {
-            let y = y + radius as i32 + 15;
-            card(c, (28, y - 12), (88, y + 12), BLACK);
-            text::centered(c, Face::Medium, &distance, 58, y, WHITE);
-        }
-    }
-    if let Some(next) = below {
-        small_alert(c, next, 140, 211, 12.0, Face::Small, 32, true);
-    }
 }
 
 /// Over a view without a route: a camera, limit or prohibition close by takes the whole screen,
@@ -130,7 +111,7 @@ pub(crate) fn warn_over(c: &mut Framebuffer, state: &DisplayState) {
                 None => text::centered(c, Face::Medium, &text::fit(Face::Medium, &main.label, 190), MIDDLE, 183, WHITE),
             }
         }
-        (Some(next), _) | (None, Some(next)) => small_alert(c, next, 103, 222, 11.0, Face::Small, 34, true),
+        (Some(next), _) | (None, Some(next)) => small_alert(c, next, MIDDLE - 17, 222, 11.0, Face::Small, 34, true),
         _ => {}
     }
     speeding_rim(c, nav);
@@ -143,9 +124,9 @@ pub fn paint_turn(c: &mut Framebuffer, state: &DisplayState, nav: Navigation) {
     let Signs { main: ahead, small } = Signs::of(state, nav);
     let limit = nav.has(LIMIT);
     let ink = if nav.has(WARNING) { RED } else { WHITE };
-    // The road signs lead: the limit on the left, the alert on the right. The turn is a strip on top.
     let guided = nav.has(GUIDANCE);
     let arrived = guided && nav.maneuver == Maneuver::Arrived;
+    // The road signs lead: the limit on the left, the alert on the right. The turn is a strip on top.
     if arrived {
         turn_arrow(c, turn_code(waze, nav), 0, 120.0, 30.0, 17.0);
         text::centered(c, Face::Medium, "Đã đến nơi", MIDDLE, 60, WHITE);
@@ -201,7 +182,7 @@ pub fn paint_turn(c: &mut Framebuffer, state: &DisplayState, nav: Navigation) {
 /// Connected or not, but nothing to show yet.
 /// The name of a view just chosen, and its place among the others.
 pub fn paint_name(c: &mut Framebuffer, view: View) {
-    card(c, (48, 92), (192, 148), PANEL);
+    card(c, (MIDDLE - 72, 92), (MIDDLE + 72, 148), PANEL);
     text::centered(c, Face::Medium, view.label(), MIDDLE, 112, WHITE);
     for index in 0..View::COUNT {
         let ink = if index == view as usize { ROUTE } else { RIM };
@@ -211,7 +192,7 @@ pub fn paint_name(c: &mut Framebuffer, view: View) {
 
 pub fn paint_waiting(c: &mut Framebuffer, connected: bool) {
     c.pixels.fill(BLACK);
-    turn_arrow(c, 1, 0, 120.0, 78.0, 30.0);
+    turn_arrow(c, 1, 0, MIDDLE as f32, 78.0, 30.0);
     let (title, detail) = if connected {
         ("Đang chờ dữ liệu", "Mở Waze Mod trên điện thoại")
     } else {
@@ -222,7 +203,7 @@ pub fn paint_waiting(c: &mut Framebuffer, connected: bool) {
 }
 
 /// An alert ahead, from Waze Mod or from WayDial's own road data.
-struct Ahead {
+pub(crate) struct Ahead {
     code: u8,
     sign: u8,
     kmh: u8,
@@ -580,13 +561,13 @@ fn card(c: &mut Framebuffer, (left, top): (i32, i32), (right, bottom): (i32, i32
 fn shade_edge(c: &mut Framebuffer) {
     let size = i32::from(SIZE);
     for y in 0..size {
-        for x in 0..size {
-            let (dx, dy) = (2 * x + 1 - size, 2 * y + 1 - size);
+        let Some(row) = c.row_mut(y) else { continue };
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let (dx, dy) = (2 * x as i32 + 1 - size, 2 * y + 1 - size);
             let far = dx * dx + dy * dy;
             // Doubled distances: the shade runs from 106 to 120 px.
             if far > 212 * 212 {
                 let left = ((240 * 240 - far) * 256 / (240 * 240 - 212 * 212)).clamp(0, 256);
-                let pixel = &mut c.pixels[(y * size + x) as usize];
                 *pixel = blend(*pixel, BLACK, left as u32);
             }
         }
@@ -599,12 +580,12 @@ fn speeding_rim(c: &mut Framebuffer, nav: Navigation) {
     }
     let size = i32::from(SIZE);
     for y in 0..size {
-        for x in 0..size {
-            let (dx, dy) = ((2 * x + 1 - size) as f32 / 2.0, (2 * y + 1 - size) as f32 / 2.0);
+        let Some(row) = c.row_mut(y) else { continue };
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let (dx, dy) = ((2 * x as i32 + 1 - size) as f32 / 2.0, (2 * y + 1 - size) as f32 / 2.0);
             let far = dx * dx + dy * dy;
             if far > 113.0 * 113.0 {
                 let cover = (far.sqrt() - 114.0).clamp(0.0, 1.0);
-                let pixel = &mut c.pixels[(y * size + x) as usize];
                 *pixel = blend(RED, *pixel, (cover * 256.0) as u32);
             }
         }
@@ -622,69 +603,8 @@ impl Waze {
 mod tests {
     use super::*;
     use crate::navigation::{MapPose, RouteShape};
-    use crate::screen::paint;
-    use crate::settings::View;
+    use crate::{screen::paint, settings::View};
     use std::sync::Arc;
-
-    #[test]
-    #[ignore]
-    fn recorded_layouts() {
-        let Ok(maps) = std::env::var("WAYDIAL_MAPS") else { return };
-        let path = std::fs::read_dir(maps).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "nav")).nth(1).unwrap();
-        let mut nav = Navigation::decode(&std::fs::read(&path).unwrap()).unwrap();
-        let map = MapTexture::decode(nav.pose.unwrap().id, &std::fs::read(path.with_extension("map")).unwrap(), &mut Default::default()).unwrap();
-        nav.flags = GUIDANCE | SPEED | LIMIT | CAMERA;
-        (nav.speed_tenths, nav.speed_limit, nav.sign_type, nav.sign_meters, nav.maneuver, nav.meters) = (470, 50, 6, 300, Maneuver::Left, 350);
-        nav.route = RouteShape::from_meters(&[(0.0, -25.0), (0.0, 130.0), (-90.0, 140.0)]);
-        let mut canvas = Framebuffer::default();
-        assert!(crate::scene::Frames::default().paint(Default::default(), 3, &mut canvas));
-        let state = DisplayState { connected: true, navigation: Some(nav), waydial: true, view: View::Bike, ..Default::default() };
-        paint(&mut canvas, state, true, Some(&map));
-        crate::screen::write_ppm(&canvas, &format!("{}/view-bike.ppm", std::env::var("WAYDIAL_PREVIEW").unwrap()));
-        let waze = |list| Waze { turn: 2, next_street: "Khuất Duy Tiến".into(), alerts: alerts(list), ..Default::default() };
-        let quiet = Navigation { flags: GUIDANCE | SPEED | LIMIT, sign_type: 0, sign_meters: 0, ..nav };
-        let free = Navigation { flags: SPEED | LIMIT, ..quiet };
-        show("p-map", View::Map, Some(quiet), waze(&[(56, 40, 0), (2, 300, 0)]), Some(&map));
-        show("p-maps", View::Map, Some(quiet), waze(&[(14, 120, 0)]), Some(&map));
-        show("p-turn", View::Turn, Some(quiet), waze(&[(56, 40, 0), (30, 60, 0), (2, 300, 0)]), None);
-        show("p-cam", View::Turn, Some(quiet), waze(&[(5, 80, 0), (2, 300, 0)]), None);
-        show("p-small", View::Turn, Some(quiet), waze(&[(75, 90, 0)]), None);
-        show("p-free", View::Turn, Some(free), waze(&[(80, 50, 0), (68, 150, 0)]), None);
-        show("p-lone", View::Turn, Some(free), waze(&[(5, 400, 0)]), None);
-        use crate::scene::Vehicle::{Car, Motorcycle, Taxi};
-        for (name, vehicle, frame, list, over) in [
-            ("v1", Motorcycle, 3, &[(2, 300, 0)][..], 0), ("v2", Car, 3, &[(2, 300, 0)][..], 0), ("v3", Taxi, 3, &[(2, 300, 0)][..], 0),
-            ("v4", Car, 20, &[(30, 60, 0), (2, 300, 0)][..], 0), ("v5", Taxi, 36, &[(11, 80, 0)][..], WARNING), ("v6", Taxi, 52, &[][..], 0)] {
-            let mut canvas = Framebuffer::default();
-            assert!(crate::scene::Frames::default().paint(vehicle, frame, &mut canvas));
-            let nav = Navigation { flags: quiet.flags | over, speed_tenths: if over > 0 { 670 } else { 470 }, maneuver: [Maneuver::Straight, Maneuver::Left, Maneuver::Right, Maneuver::Roundabout][frame / 16], ..quiet };
-            paint(&mut canvas, DisplayState { connected: true, waydial: true, navigation: Some(nav), waze: Some(Arc::new(waze(list))), view: View::Bike, ..Default::default() }, true, Some(&map));
-            crate::screen::write_ppm(&canvas, &format!("{}/view-{name}.ppm", std::env::var("WAYDIAL_PREVIEW").unwrap()));
-        }
-        for (name, list) in [("p-bike", &[(11, 80, 0), (2, 300, 0)][..]), ("p-bikes", &[(75, 90, 0)][..])] {
-            let mut canvas = Framebuffer::default();
-            assert!(crate::scene::Frames::default().paint(Default::default(), 3, &mut canvas));
-            paint(&mut canvas, DisplayState { connected: true, waydial: true, navigation: Some(quiet), waze: Some(Arc::new(waze(list))), view: View::Bike, ..Default::default() }, true, Some(&map));
-            crate::screen::write_ppm(&canvas, &format!("{}/view-{name}.ppm", std::env::var("WAYDIAL_PREVIEW").unwrap()));
-        }
-        let mut canvas = Framebuffer::default();
-        for (i, id) in [14u8, 15, 16, 17, 18, 19, 20, 21, 22].into_iter().enumerate() {
-            badge(&mut canvas, 60 + 60 * (i % 3) as i32, 60 + 60 * (i / 3) as i32, id, 27.0);
-        }
-        crate::screen::write_ppm(&canvas, &format!("{}/view-p-signs.ppm", std::env::var("WAYDIAL_PREVIEW").unwrap()));
-        let mut canvas = Framebuffer::default();
-        for (i, id) in [4u8, 5, 7, 8, 9, 3, 2, 1, 10, 11, 12, 13, 0, 6].into_iter().enumerate() {
-            let i = i + usize::from(i > 11);
-            badge(&mut canvas, 54 + 44 * (i % 4) as i32, 54 + 44 * (i / 4) as i32, id, 20.0);
-        }
-        crate::screen::write_ppm(&canvas, &format!("{}/view-q-signs.ppm", std::env::var("WAYDIAL_PREVIEW").unwrap()));
-        show("m-map", View::Map, Some(nav), waze(&[(2, 300, 0)]), Some(&map));
-        show("m-map2", View::Map, Some(Navigation { flags: GUIDANCE | SPEED | LIMIT | HAZARD | WARNING, sign_type: 0, speed_tenths: 670, ..nav }), waze(&[(56, 120, 0)]), Some(&map));
-        show("m-turn", View::Turn, Some(nav), waze(&[(2, 300, 0)]), None);
-        show("m-quiet", View::Turn, Some(Navigation { flags: GUIDANCE | SPEED | LIMIT, sign_type: 0, ..nav }), waze(&[]), None);
-        show("m-free", View::Turn, Some(Navigation { flags: SPEED | LIMIT | CAMERA | WARNING, speed_tenths: 670, ..nav }), waze(&[(2, 300, 0)]), None);
-        show("m-sign", View::Turn, Some(Navigation { flags: GUIDANCE | SPEED | LIMIT | HAZARD, sign_type: 2, ..nav }), Waze { alerts: vec![], ..waze(&[]) }, None);
-    }
 
     fn show(name: &str, view: View, nav: Option<Navigation>, waze: Waze, map: Option<&MapTexture>) -> Framebuffer {
         let mut canvas = Framebuffer::default();
@@ -696,7 +616,7 @@ mod tests {
             view,
             ..Default::default()
         };
-        paint(&mut canvas, state, false, map);
+        paint(&mut canvas, state, map);
         if let Ok(dir) = std::env::var("WAYDIAL_PREVIEW") {
             crate::screen::write_ppm(&canvas, &format!("{dir}/view-{name}.ppm"));
         }
@@ -708,12 +628,12 @@ mod tests {
         for view in [View::Map, View::Turn, View::Bike] {
             let mut canvas = Framebuffer::default();
             let state = DisplayState { connected: true, view, picked: true, ..Default::default() };
-            paint(&mut canvas, state.clone(), false, None);
+            paint(&mut canvas, state.clone(), None);
             if let Ok(dir) = std::env::var("WAYDIAL_PREVIEW") {
                 crate::screen::write_ppm(&canvas, &format!("{dir}/view-picked{}.ppm", view as u8));
             }
             let mut plain = Framebuffer::default();
-            paint(&mut plain, DisplayState { picked: false, ..state }, false, None);
+            paint(&mut plain, DisplayState { picked: false, ..state }, None);
             assert!(canvas.pixels != plain.pixels);
         }
     }
@@ -766,18 +686,19 @@ mod tests {
         let mut nav = riding(GUIDANCE | CAMERA, Maneuver::Left, 350, 47, 50);
         nav.sign_type = 6;
         let canvas = show("left", View::Turn, Some(nav), street(2, "Khuất Duy Tiến", &[(2, 300, 0)]), None);
+        let w = usize::from(SIZE);
         let lit = |x: std::ops::Range<usize>, y: std::ops::Range<usize>| {
-            y.flat_map(|y| x.clone().map(move |x| y * 240 + x)).filter(|&i| canvas.pixels[i] == WHITE).count()
+            y.flat_map(|y| x.clone().map(move |x| y * w + x)).filter(|&i| canvas.pixels[i] == WHITE).count()
         };
         // The arrow points left, both signs fill the middle, speed and distance stand below.
         assert!(lit(55..70, 20..44) > lit(88..103, 20..44));
         assert!(lit(25..110, 80..165) > 1500 && lit(130..218, 80..165) > 1500);
         assert!(lit(50..95, 172..192) > 60 && lit(125..205, 172..192) > 60);
-        assert_eq!(canvas.pixels[2 * 240 + 120], BLACK);
+        assert_eq!(canvas.pixels[2 * w + 120], BLACK);
 
         let over = riding(GUIDANCE | WARNING | HAZARD, Maneuver::Right, 1240, 67, 60);
         let canvas = show("over", View::Turn, Some(over), street(5, "Đại lộ Võ Nguyên Giáp kéo dài", &[(8, 300, 40)]), None);
-        assert_eq!(canvas.pixels[2 * 240 + 120], RED);
+        assert_eq!(canvas.pixels[2 * w + MIDDLE as usize], RED);
         let ring = riding(GUIDANCE, Maneuver::Roundabout, 80, 32, 0);
         for code in [10, 11, 12, 20] {
             let waze = Waze { roundabout_exit: 3, ..street(code, "Trần Duy Hưng", &[]) };
@@ -800,15 +721,16 @@ mod tests {
         let mut nav = riding(GUIDANCE, Maneuver::Right, 90, 47, 50);
         nav.pose = Some(MapPose::new(3, (224.0, 300.0), 0.0));
         nav.route = RouteShape::from_meters(&[(0.0, -20.0), (0.0, 90.0), (80.0, 90.0)]);
+        let w = usize::from(SIZE);
         let canvas = show("plain", View::Map, Some(nav), Waze::default(), Some(&map));
-        let road = canvas.pixels[200 * 240 + 160];
-        assert!(road != BLACK && canvas.pixels[90 * 240 + 180] != BLACK);
+        let road = canvas.pixels[200 * w + MIDDLE as usize + 40];
+        assert!(road != BLACK && canvas.pixels[90 * w + MIDDLE as usize + 60] != BLACK);
         // The corners behind the round glass stay dark.
         assert_eq!(canvas.pixels[0], BLACK);
         nav.pose = Some(MapPose::new(4, (224.0, 300.0), 0.0));
         let canvas = show("nomap", View::Map, Some(nav), Waze::default(), Some(&map));
-        assert_eq!(canvas.pixels[235 * 240 + 120], BLACK);
-        assert!(canvas.pixels[214 * 240 + 120] == PANEL);
+        assert_eq!(canvas.pixels[235 * w + MIDDLE as usize], BLACK);
+        assert!(canvas.pixels[214 * w + MIDDLE as usize] == PANEL);
     }
 
     /// WAYDIAL_MAPS=<recorded packets> WAYDIAL_PREVIEW=<dir> cargo test --lib recorded_maps -- --ignored
@@ -829,5 +751,95 @@ mod tests {
             nav.sign_type = if list.0 == 2 && i % 4 != 3 { 6 } else { 0 };
             show(&format!("map{i}"), View::Map, Some(nav), waze, Some(&map));
         }
+    }
+}
+
+#[cfg(test)]
+mod round_road {
+    use super::*;
+    use crate::hlp::Alert;
+    use crate::map::SIZE as PATCH;
+    use crate::navigation::{MapPose, RouteShape};
+    use crate::scene::Vehicle::{self, Car, Motorcycle, Taxi};
+    use crate::screen::{paint, write_ppm};
+    use std::sync::Arc;
+
+    /// The street map from WAYDIAL_MAP (raw four-bit kinds), or plain streets every 80 m with houses between.
+    pub(crate) fn town() -> MapTexture {
+        let packed = std::env::var("WAYDIAL_MAP").ok().and_then(|path| std::fs::read(path).ok()).unwrap_or_else(|| {
+            let kind = |x: usize, y: usize| match ((x + 8) % 80, (y + 8) % 80) {
+                (0..=15, _) | (_, 0..=15) => 6u8,
+                (24..=71, 24..=71) => 3,
+                _ => 10,
+            };
+            (0..PATCH * PATCH / 2).map(|i| (i * 2 % PATCH, i * 2 / PATCH)).map(|(x, y)| kind(x, y) << 4 | kind(x + 1, y)).collect()
+        });
+        MapTexture::decode(3, &miniz_oxide::deflate::compress_to_vec_zlib(&packed, 6), &mut Default::default()).unwrap()
+    }
+
+    fn waze(list: &[(u8, u16, u8)], street: &str, turn: u8) -> Waze {
+        let alert = |&(code, meters, kmh): &(u8, u16, u8)| Alert { code, meters: Some(meters), kmh, ..Default::default() };
+        Waze { turn, next_street: street.into(), alerts: list.iter().map(alert).collect(), arrival: "17:42".into(), meters_left: 6400, ..Default::default() }
+    }
+
+    fn riding(maneuver: Maneuver, meters: u32, speed: u16, limit: u8) -> Navigation {
+        let flags = GUIDANCE | SPEED | if limit > 0 { LIMIT } else { 0 } | if limit > 0 && speed > limit.into() { WARNING } else { 0 };
+        let side = if maneuver == Maneuver::Left { -300.0 } else { 300.0 };
+        let far = meters as f32;
+        Navigation {
+            flags, maneuver, meters, speed_tenths: speed * 10, speed_limit: limit,
+            pose: Some(MapPose::new(3, (PATCH as f32 / 2.0, PATCH as f32 * 0.55 + far - 35.0), 0.0)),
+            route: RouteShape::from_meters(&[(0.0, -25.0), (0.0, far), (side, far)]),
+            ..Default::default()
+        }
+    }
+
+    fn show(name: &str, view: View, vehicle: Vehicle, nav: Navigation, waze: Waze, map: Option<&MapTexture>) -> Framebuffer {
+        let state = DisplayState { connected: true, waydial: map.is_some(), navigation: Some(nav), waze: Some(Arc::new(waze)), view, vehicle, ..Default::default() };
+        let mut canvas = Framebuffer::default();
+        paint(&mut canvas, state, map);
+        if let Ok(dir) = std::env::var("WAYDIAL_PREVIEW") {
+            write_ppm(&canvas, &format!("{dir}/{name}.ppm"));
+        }
+        canvas
+    }
+
+    fn blue(c: &Framebuffer) -> usize {
+        c.pixels.iter().filter(|p| p.b() > 26 && p.r() < 12).count()
+    }
+
+    fn at(c: &Framebuffer, x: usize, y: usize) -> Rgb565 {
+        c.pixels[y * usize::from(SIZE) + x]
+    }
+
+    #[test]
+    fn the_road_fills_the_round_screen() {
+        let map = town();
+        let signs = || waze(&[(56, 40, 0), (2, 300, 0)], "Trần Duy Hưng", 3);
+        let ahead = riding(Maneuver::Right, 160, 47, 60);
+        let red = |c: &Framebuffer, x, y| { let p = at(c, x, y); p.r() > 24 && p.g() < 20 };
+        let bike = show("m-xe-may", View::Bike, Motorcycle, ahead, signs(), Some(&map));
+        // The way up the middle, the limit on the left and the camera on the right.
+        assert!(blue(&bike) > 500 && red(&bike, 42, 64) && red(&bike, 198, 64));
+        let car = show("m-o-to", View::Bike, Car, ahead, signs(), Some(&map));
+        assert!(bike.pixels != car.pixels);
+        let near = show("m-sap-re", View::Bike, Motorcycle, riding(Maneuver::Right, 60, 38, 60), waze(&[(2, 300, 0)], "Trần Duy Hưng", 3), Some(&map));
+        assert!(near.pixels != bike.pixels);
+        let over = show("m-qua", View::Bike, Taxi, riding(Maneuver::Left, 90, 67, 60), waze(&[(56, 450, 0), (29, 80, 0)], "Lê Văn Lương", 2), Some(&map));
+        assert_eq!((at(&over, 120, 2), at(&over, 120, 237), at(&over, 2, 120)), (RED, RED, RED));
+        // Without a route, and without a map.
+        let mut free = riding(Maneuver::Straight, 0, 47, 50);
+        (free.flags, free.route, free.pose) = (SPEED | LIMIT, RouteShape::default(), Some(MapPose::new(3, (PATCH as f32 / 2.0, PATCH as f32 * 0.6), 0.6)));
+        assert!(blue(&show("m-tu-do", View::Bike, Motorcycle, free, waze(&[(5, 400, 0)], "", 0), Some(&map))) < 20);
+        let blind = Navigation { pose: None, route: RouteShape::default(), ..ahead };
+        assert!(blue(&show("m-khong", View::Bike, Motorcycle, blind, signs(), None)) > 500);
+    }
+
+    #[test]
+    fn the_round_map_carries_the_vehicle() {
+        let map = town();
+        let shown = |name: &str, vehicle| show(name, View::Map, vehicle, riding(Maneuver::Right, 95, 47, 50), waze(&[(56, 40, 0), (2, 300, 0)], "", 3), Some(&map));
+        let (bike, car) = (shown("m-map", Motorcycle), shown("m-map-o-to", Car));
+        assert!(blue(&bike) > 800 && bike.pixels != car.pixels);
     }
 }
